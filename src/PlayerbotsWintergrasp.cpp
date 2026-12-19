@@ -19,8 +19,11 @@
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "PlayerScript.h"
+#include "Playerbots.h"
 #include "Random.h"
 #include "ScriptMgr.h"
+#include "ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldScript.h"
 #include "WorldSession.h"
@@ -245,9 +248,7 @@ namespace
 
     bool IsPlayerbot(Player* player)
     {
-        return player &&
-               player->GetSession() &&
-               player->GetSession()->IsBot();
+        return player && GET_PLAYERBOT_AI(player) != nullptr;
     }
 
     Battlefield* GetWintergrasp()
@@ -341,23 +342,24 @@ namespace
             DebugLog(player, "Wintergrasp battle-entry accept was rejected by the core");
     }
 
-    class PlayerbotsWintergraspPacketScript : public PlayerbotScript
+    class PlayerbotsWintergraspPacketScript : public ServerScript
     {
     public:
         PlayerbotsWintergraspPacketScript()
-            : PlayerbotScript("PlayerbotsWintergraspPacketScript")
+            : ServerScript("PlayerbotsWintergraspPacketScript", { SERVERHOOK_ON_PACKET_SENT })
         {
         }
 
-        void OnPlayerbotPacketSent(Player* player, WorldPacket const* packet) override
+        void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
         {
-            if (!packet || !IsPlayerbot(player) || !IsEnabled())
+            Player* player = session ? session->GetPlayer() : nullptr;
+            if (!IsEnabled() || !IsPlayerbot(player))
                 return;
 
             PlayerbotsWintergrasp::TrackBot(player);
-            PlayerbotsWintergrasp::ObserveWorldStatePacket(player, *packet);
+            PlayerbotsWintergrasp::ObserveWorldStatePacket(player, packet);
 
-            switch (packet->GetOpcode())
+            switch (packet.GetOpcode())
             {
                 case SMSG_BATTLEFIELD_MGR_QUEUE_INVITE:
                 {
@@ -397,28 +399,13 @@ namespace
                     break;
             }
         }
-
-        void OnPlayerbotLogout(Player* player) override
-        {
-            if (player)
-            {
-                WintergraspPendingStore::Instance().Erase(player->GetGUID().GetCounter());
-                PlayerbotsWintergrasp::ForgetBot(player->GetGUID().GetCounter());
-            }
-        }
-
-        void OnPlayerbotUpdate(uint32 diff) override
-        {
-            PlayerbotsWintergrasp::UpdateBotTactics(
-                diff, IsEnabled() && TacticsEnabled(), TacticsUpdateInterval());
-        }
     };
 
     class PlayerbotsWintergraspAnnounceScript : public PlayerScript
     {
     public:
         PlayerbotsWintergraspAnnounceScript()
-            : PlayerScript("PlayerbotsWintergraspAnnounceScript", { PLAYERHOOK_ON_LOGIN })
+            : PlayerScript("PlayerbotsWintergraspAnnounceScript", { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOGOUT })
         {
         }
 
@@ -429,6 +416,15 @@ namespace
 
             ChatHandler(player->GetSession()).SendSysMessage(
                 "|cff4CFF00mod-playerbots-wintergrasp|r module created by |cff00ccffiCore|r.");
+        }
+
+        void OnPlayerLogout(Player* player) override
+        {
+            if (player)
+            {
+                WintergraspPendingStore::Instance().Erase(player->GetGUID().GetCounter());
+                PlayerbotsWintergrasp::ForgetBot(player->GetGUID().GetCounter());
+            }
         }
     };
 
@@ -458,6 +454,9 @@ namespace
 
         void OnUpdate(uint32 diff) override
         {
+            PlayerbotsWintergrasp::UpdateBotTactics(
+                diff, IsEnabled() && TacticsEnabled(), TacticsUpdateInterval());
+
             if (!IsEnabled())
             {
                 WintergraspPendingStore::Instance().Clear();
