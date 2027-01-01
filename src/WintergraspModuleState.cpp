@@ -75,12 +75,17 @@ namespace
 
 void PlayerbotsWintergrasp::ObserveWorldStatePacket(Player* player, WorldPacket const& packet)
 {
+    uint16 const opcode = packet.GetOpcode();
+    if (opcode != SMSG_INIT_WORLD_STATES &&
+        !(opcode == SMSG_UPDATE_WORLD_STATE && player && player->GetZoneId() == WINTERGRASP_ZONE_ID))
+        return;
+
     try
     {
         WorldPacket copy(packet);
         copy.rpos(0);
 
-        if (packet.GetOpcode() == SMSG_INIT_WORLD_STATES)
+        if (opcode == SMSG_INIT_WORLD_STATES)
         {
             int32 mapId = 0;
             int32 zoneId = 0;

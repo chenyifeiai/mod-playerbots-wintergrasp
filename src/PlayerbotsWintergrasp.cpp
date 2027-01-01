@@ -352,51 +352,60 @@ namespace
 
         void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
         {
-            Player* player = session ? session->GetPlayer() : nullptr;
-            if (!IsEnabled() || !IsPlayerbot(player))
+            if (!IsEnabled())
                 return;
 
-            PlayerbotsWintergrasp::TrackBot(player);
-            PlayerbotsWintergrasp::ObserveWorldStatePacket(player, packet);
+            uint16 const opcode = packet.GetOpcode();
+            bool const isQueueInvite = (opcode == SMSG_BATTLEFIELD_MGR_QUEUE_INVITE);
+            bool const isWarInvite = (opcode == SMSG_BATTLEFIELD_MGR_ENTRY_INVITE);
+            bool const isWorldState = (opcode == SMSG_INIT_WORLD_STATES || opcode == SMSG_UPDATE_WORLD_STATE);
 
-            switch (packet.GetOpcode())
+            if (!isQueueInvite && !isWarInvite && !isWorldState)
+                return;
+
+            Player* player = session ? session->GetPlayer() : nullptr;
+            if (!IsPlayerbot(player))
+                return;
+
+            if (isWorldState)
             {
-                case SMSG_BATTLEFIELD_MGR_QUEUE_INVITE:
+                if (TacticsEnabled())
                 {
-                    if (!AcceptQueueEnabled())
-                        return;
-
-                    uint32 delay = GetAcceptDelay();
-                    WintergraspPendingStore::Instance().Schedule(
-                        player->GetGUID().GetCounter(), InviteKind::Queue, delay);
-
-                    if (DebugEnabled())
-                        LOG_INFO("playerbots",
-                            "[PlayerbotsWintergrasp] {}: Wintergrasp queue invite detected, accepting in {} ms",
-                            player->GetName(), delay);
-
-                    break;
+                    PlayerbotsWintergrasp::TrackBot(player);
+                    PlayerbotsWintergrasp::ObserveWorldStatePacket(player, packet);
                 }
+                return;
+            }
 
-                case SMSG_BATTLEFIELD_MGR_ENTRY_INVITE:
-                {
-                    if (!AcceptBattleEnabled())
-                        return;
+            PlayerbotsWintergrasp::TrackBot(player);
 
-                    uint32 delay = GetAcceptDelay();
-                    WintergraspPendingStore::Instance().Schedule(
-                        player->GetGUID().GetCounter(), InviteKind::War, delay);
+            if (isQueueInvite)
+            {
+                if (!AcceptQueueEnabled())
+                    return;
 
-                    if (DebugEnabled())
-                        LOG_INFO("playerbots",
-                            "[PlayerbotsWintergrasp] {}: Wintergrasp battle-entry invite detected, accepting in {} ms",
-                            player->GetName(), delay);
+                uint32 delay = GetAcceptDelay();
+                WintergraspPendingStore::Instance().Schedule(
+                    player->GetGUID().GetCounter(), InviteKind::Queue, delay);
 
-                    break;
-                }
+                if (DebugEnabled())
+                    LOG_INFO("playerbots",
+                        "[PlayerbotsWintergrasp] {}: Wintergrasp queue invite detected, accepting in {} ms",
+                        player->GetName(), delay);
+            }
+            else if (isWarInvite)
+            {
+                if (!AcceptBattleEnabled())
+                    return;
 
-                default:
-                    break;
+                uint32 delay = GetAcceptDelay();
+                WintergraspPendingStore::Instance().Schedule(
+                    player->GetGUID().GetCounter(), InviteKind::War, delay);
+
+                if (DebugEnabled())
+                    LOG_INFO("playerbots",
+                        "[PlayerbotsWintergrasp] {}: Wintergrasp battle-entry invite detected, accepting in {} ms",
+                        player->GetName(), delay);
             }
         }
     };
